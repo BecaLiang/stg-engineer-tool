@@ -1,0 +1,137 @@
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [pgvector(map: "vector")]
+}
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+model User {
+  id        String   @id @default(uuid())
+  createdAt DateTime @default(now())
+  email     String?  @unique
+  username  String?  @unique
+  isAdmin   Boolean  @default(false)
+}
+
+enum EQStatus {
+  Pending
+  Reviewing
+  Closed
+}
+
+model EQ {
+  id                    String    @id @default(uuid())
+  createdAt             DateTime  @default(now())
+  // Metadata fields
+  customerName          String
+  engineerName          String?
+  customerPN            String[]
+  factoryPN             String[]
+  stgPN                 String[]
+  baseMaterial          String?
+  solderMask            String?
+  viaPluggingType       String?
+  panelSize             String?
+  status                EQStatus?
+  // Approval signature information
+  stgSignatureDate      DateTime?
+  stgSignatures         String[] // Array of signatures
+  customerSignatureDate DateTime?
+  customerSignatures    String[] // Array of signatures
+
+  // File name for tracking
+  fileName       String
+  originalFileId String? @unique // Add a foreign key field
+  originalFile   File?   @relation("EQFile", fields: [originalFileId], references: [id])
+
+  // Relations
+  questions Question[]
+
+  @@index([customerName])
+  @@index([fileName])
+  @@index([engineerName])
+  @@index([status])
+}
+
+model Question {
+  id        String   @id @default(uuid())
+  createdAt DateTime @default(now())
+  // Question identification
+  no        String
+
+  // Question content
+  description          String?                     @db.Text
+  descriptionEmbedding Unsupported("vector(768)")?
+  suggestion           String?                     @db.Text
+  customerResponse     String?                     @db.Text
+
+  // Relations
+  EQ   EQ     @relation(fields: [EQId], references: [id], onDelete: Cascade)
+  EQId String
+
+  // Image relationships
+  descriptionImages      File[] @relation("QuestionDescriptionImages")
+  suggestionImages       File[] @relation("QuestionSuggestionImages")
+  customerResponseImages File[] @relation("QuestionCustomerResponseImages")
+
+  @@index([EQId])
+  @@index([no])
+}
+
+model File {
+  id        String   @id @default(uuid())
+  createdAt DateTime @default(now())
+
+  name      String
+  type      String
+  key       String
+  uploadUrl String
+
+  // Relations to Question images
+  questionDescriptionOf      Question[] @relation("QuestionDescriptionImages")
+  questionSuggestionOf       Question[] @relation("QuestionSuggestionImages")
+  questionCustomerResponseOf Question[] @relation("QuestionCustomerResponseImages")
+
+  // Relations to EQ
+  eqOriginal EQ? @relation("EQFile")
+
+  // Relations to CustomerSpecifications
+  customerSpecifications CustomerSpecifications[]
+}
+
+model CustomerSpecifications {
+  id        String   @id @default(uuid())
+  createdAt DateTime @default(now())
+
+  // Basic info
+  customerName String
+  fileName     String
+  
+  // File reference
+  fileId String
+  file   File   @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  // Chunk data
+  chunkIndex Int
+  content    String @db.Text
+  pageNumber Int?
+
+  // Search embedding
+  embedding Unsupported("vector(768)")?
+
+  @@index([customerName])
+  @@index([fileName])
+  @@index([pageNumber])
+}
+
+model Logs {
+  id        Int      @id @default(autoincrement())
+  createdAt DateTime @default(now())
+
+  message String
+  level   String
+}
